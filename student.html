@@ -23,6 +23,7 @@
         .btn-main:disabled { opacity: 0.4; cursor: not-allowed; }
         .btn-secondary { background: #231f36; border: 1px solid var(--gold); color: var(--gold); padding: 12px 16px; border-radius: 8px; font-weight: bold; font-size: 1rem; cursor: pointer; }
         .end-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 24px; }
+        .summary-box { background: #1c182c; border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin: 18px 0; line-height: 1.7; }
         textarea { width: 100%; height: 60px; background: #141122; border: 1px solid var(--border); border-radius: 6px; color: #fff; padding: 8px; box-sizing: border-box; resize: none; }
     </style>
 </head>
@@ -69,9 +70,12 @@
     </div>
 
     <div id="end-screen" style="display:none; text-align:center;">
-        <h2 style="color:var(--gold);">🎉 ĐÃ HOÀN THÀNH TẤT CẢ CÂU HỎI</h2>
-        <p style="font-size:1.2rem; margin:20px 0;">Tổng số xu còn lại: <b style="color:var(--gold);" id="final-xu">1.000</b> XU</p>
-        <p style="color:#9ca3af;">Hãy quan sát Màn hình chính của Giáo viên để xem xếp hạng chung cuộc!</p>
+        <h2 style="color:var(--gold);" id="end-title">🎉 ĐÃ HOÀN THÀNH TẤT CẢ CÂU HỎI</h2>
+        <div class="summary-box">
+            <div style="font-size:1.25rem;">💰 Xu đạt được: <b style="color:#10b981;" id="final-xu">1.000</b> XU</div>
+            <div style="font-size:1.1rem; margin-top:6px;">📘 Câu hỏi đã hoàn thành: <b style="color:var(--gold);" id="completed-count">0/0</b></div>
+        </div>
+        <p style="color:#9ca3af;" id="end-desc">Hãy quan sát Màn hình chính của Giáo viên để xem xếp hạng chung cuộc!</p>
         <div class="end-actions">
             <button class="btn-main" style="width:auto; margin-top:0; padding:12px 20px;" onclick="returnToTeamSelect()">🏠 Về màn hình chọn đội</button>
             <button class="btn-secondary" onclick="location.reload()">🔄 Tải lại phòng</button>
@@ -131,6 +135,7 @@
     let currentTeamId = Number(sessionStorage.getItem(storageKey)) || null;
     let questions = [];
     let myTeamData = null;
+    let isTimeExpired = false;
     let lastRenderedKey = null;
     let selectedBet = null, selectedOption = null, isShieldActive = false, isSubmitting = false;
 
@@ -144,6 +149,7 @@
                 document.title = `${payload.gameTitle} - Đội Chơi`;
             }
             if (Array.isArray(payload.questions)) questions = payload.questions;
+            isTimeExpired = Boolean(payload.isTimeExpired);
             if (currentTeamId && payload.teams && payload.teams[currentTeamId]) {
                 myTeamData = payload.teams[currentTeamId];
                 openPlayScreen(currentTeamId);
@@ -191,17 +197,33 @@
         channel.send({ type: 'broadcast', event: 'register_team', payload: { teamId } });
     }
 
+    function showSummaryScreen(timedOut) {
+        const totalQ = questions.length;
+        const doneQ = Math.min(Number(myTeamData?.currentQ || 0), totalQ);
+        if (document.getElementById('end-screen').style.display !== 'block') playFinish();
+        document.getElementById('play-screen').style.display = 'none';
+        document.getElementById('select-team-screen').style.display = 'none';
+        document.getElementById('end-screen').style.display = 'block';
+        document.getElementById('end-title').innerText = timedOut
+            ? '⏱️ HẾT THỜI GIAN LÀM BÀI'
+            : '🎉 ĐÃ HOÀN THÀNH TẤT CẢ CÂU HỎI';
+        document.getElementById('final-xu').innerText = Number(myTeamData?.xu || 0).toLocaleString('vi-VN');
+        document.getElementById('completed-count').innerText = `${doneQ}/${totalQ}`;
+        document.getElementById('end-desc').innerText = timedOut
+            ? 'Thời gian quy định đã kết thúc, đội không thể nộp thêm đáp án. Hãy quan sát Màn hình chính của Giáo viên!'
+            : 'Hãy quan sát Màn hình chính của Giáo viên để xem xếp hạng chung cuộc!';
+    }
+
     function updateUI() {
         if (!myTeamData) return;
         document.getElementById('xu-display').innerText = Number(myTeamData.xu || 0).toLocaleString('vi-VN');
-        if (questions.length && myTeamData.currentQ >= questions.length) {
-            if (document.getElementById('end-screen').style.display !== 'block') playFinish();
-            document.getElementById('play-screen').style.display = 'none';
-            document.getElementById('select-team-screen').style.display = 'none';
-            document.getElementById('end-screen').style.display = 'block';
-            document.getElementById('final-xu').innerText = Number(myTeamData.xu || 0).toLocaleString('vi-VN');
+
+        const doneAll = questions.length && myTeamData.currentQ >= questions.length;
+        if (doneAll || isTimeExpired) {
+            showSummaryScreen(Boolean(isTimeExpired && !doneAll));
             return;
         }
+
         const q = questions[myTeamData.currentQ];
         if (!q) return;
 
@@ -234,7 +256,7 @@
     }
 
     function selectBet(amount) {
-        if (isSubmitting) return;
+        if (isSubmitting || isTimeExpired) return;
         if (myTeamData && amount > myTeamData.xu) return alert('Số xu cược vượt quá số xu đội bạn đang có!');
         playClick();
         selectedBet = amount;
@@ -244,7 +266,7 @@
     }
 
     function toggleShield() {
-        if (isSubmitting || myTeamData?.shieldUsed) return;
+        if (isSubmitting || isTimeExpired || myTeamData?.shieldUsed) return;
         playClick();
         isShieldActive = !isShieldActive;
         const btn = document.getElementById('shield-btn');
@@ -253,7 +275,7 @@
     }
 
     function selectOption(idx) {
-        if (isSubmitting) return;
+        if (isSubmitting || isTimeExpired) return;
         playClick();
         selectedOption = idx;
         document.querySelectorAll('.option-btn').forEach((b, i) => b.classList.toggle('selected', i === idx));
@@ -261,11 +283,11 @@
     }
 
     function checkReady() {
-        document.getElementById('submit-btn').disabled = isSubmitting || !(selectedBet !== null && selectedOption !== null);
+        document.getElementById('submit-btn').disabled = isSubmitting || isTimeExpired || !(selectedBet !== null && selectedOption !== null);
     }
 
     function submitAnswer() {
-        if (!myTeamData || isSubmitting) return;
+        if (!myTeamData || isSubmitting || isTimeExpired) return;
         let expText = '';
         if (selectedBet === 500) {
             expText = document.getElementById('exp-input').value.trim();
