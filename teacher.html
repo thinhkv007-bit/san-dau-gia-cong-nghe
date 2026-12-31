@@ -13,11 +13,13 @@
         .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
         .btn-action { background: #2b2347; border: 1px solid var(--gold); color: var(--gold); padding: 10px 14px; border-radius: 8px; font-weight: bold; cursor: pointer; }
         .btn-action:hover { background: #382d5c; }
+        .btn-action.auto-active { background: rgba(16, 185, 129, 0.22); border-color: #10b981; color: #6ee7b7; }
         .btn-victory { background: linear-gradient(135deg, #ffd700, #ff8c00); color: #000; border: none; padding: 10px 16px; border-radius: 8px; font-weight: bold; cursor: pointer; }
         .q-panel { margin-top: 20px; background: var(--card-bg); border: 2px solid var(--border); border-radius: 14px; padding: 20px; }
         .q-panel-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
         .q-panel-title { color: var(--gold); font-size: 1.15rem; font-weight: bold; }
         .timer-pill { background: #261f3d; border: 2px solid #f59e0b; color: #fde68a; padding: 6px 14px; border-radius: 999px; font-weight: 800; font-size: 1rem; }
+        .timer-pill.running { border-color: #10b981; color: #6ee7b7; background: rgba(16,185,129,0.14); }
         .timer-pill.urgent { border-color: #ef4444; color: #fca5a5; background: rgba(239,68,68,0.18); }
         .q-text { font-size: 1.2rem; line-height: 1.5; background: #241f3a; padding: 14px 16px; border-radius: 10px; border-left: 4px solid var(--gold); }
         .q-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 12px; }
@@ -73,12 +75,12 @@
         <div class="q-panel-top">
             <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                 <div class="q-panel-title" id="teacher-q-header">📘 CÂU HỎI HIỆN TẠI (1/1)</div>
-                <div class="timer-pill" id="timer-pill">⏱️ 20s</div>
+                <div class="timer-pill" id="timer-pill">⏸️ 20s</div>
             </div>
             <div class="controls">
                 <button class="btn-action" onclick="changeQuestion(-1)">◀ Câu trước</button>
                 <button class="btn-action" onclick="changeQuestion(1)">Câu tiếp ▶</button>
-                <button class="btn-action" id="pause-timer-btn" onclick="toggleTimerPause()">⏸️ Tạm dừng 20s</button>
+                <button class="btn-action" id="auto-timer-btn" onclick="toggleAutoTimer()">▶️ Bật tự động 20s</button>
                 <button class="btn-action" style="border-color:#10b981; color:#10b981;" onclick="broadcastState()">📡 Phát đồng bộ lại</button>
             </div>
         </div>
@@ -153,9 +155,9 @@
     let activeQuestionIndex = 0;
     let revealAnswer = false;
     let gameStartedAt = Date.now();
-    let questionEndsAt = Date.now() + QUESTION_DURATION_MS;
-    let timerPausedRemainingMs = null;
-    let isTimerPaused = false;
+    let isAutoTimerRunning = false;
+    let remainingTimerMs = QUESTION_DURATION_MS;
+    let questionEndsAt = null;
     let teams = createInitialTeams();
 
     function createInitialTeams() {
@@ -206,48 +208,77 @@
         }).join('');
     }
 
-    function resetQuestionTimer(autoBroadcast = false) {
-        isTimerPaused = false;
-        timerPausedRemainingMs = null;
-        questionEndsAt = Date.now() + QUESTION_DURATION_MS;
-        document.getElementById('pause-timer-btn').innerText = '⏸️ Tạm dừng 20s';
+    function syncAutoTimerButton() {
+        const btn = document.getElementById('auto-timer-btn');
+        if (isAutoTimerRunning) {
+            btn.innerText = '⏸️ Tạm dừng 20s';
+            btn.classList.add('auto-active');
+        } else {
+            btn.innerText = '▶️ Bật tự động 20s';
+            btn.classList.remove('auto-active');
+        }
+    }
+
+    function resetQuestionTimerToIdle(autoBroadcast = false) {
+        isAutoTimerRunning = false;
+        remainingTimerMs = QUESTION_DURATION_MS;
+        questionEndsAt = null;
+        syncAutoTimerButton();
         updateTimerUI();
         if (autoBroadcast) broadcastState();
     }
 
-    function toggleTimerPause() {
-        const btn = document.getElementById('pause-timer-btn');
-        if (!isTimerPaused) {
-            isTimerPaused = true;
-            timerPausedRemainingMs = Math.max(0, questionEndsAt - Date.now());
-            btn.innerText = '▶️ Tiếp tục 20s';
+    function toggleAutoTimer() {
+        if (!isAutoTimerRunning) {
+            isAutoTimerRunning = true;
+            const startMs = remainingTimerMs > 0 ? remainingTimerMs : QUESTION_DURATION_MS;
+            questionEndsAt = Date.now() + startMs;
+            syncAutoTimerButton();
+            updateTimerUI();
+            broadcastState();
         } else {
-            isTimerPaused = false;
-            questionEndsAt = Date.now() + (timerPausedRemainingMs ?? QUESTION_DURATION_MS);
-            timerPausedRemainingMs = null;
-            btn.innerText = '⏸️ Tạm dừng 20s';
+            remainingTimerMs = questionEndsAt ? Math.max(0, questionEndsAt - Date.now()) : remainingTimerMs;
+            isAutoTimerRunning = false;
+            questionEndsAt = null;
+            syncAutoTimerButton();
+            updateTimerUI();
             broadcastState();
         }
-        updateTimerUI();
     }
 
     function updateTimerUI() {
         const pill = document.getElementById('timer-pill');
-        const remainingMs = isTimerPaused ? (timerPausedRemainingMs ?? 0) : Math.max(0, questionEndsAt - Date.now());
-        const sec = Math.ceil(remainingMs / 1000);
-        pill.innerText = isTimerPaused ? `⏸️ ${sec}s` : `⏱️ ${sec}s`;
-        pill.classList.toggle('urgent', sec <= 5 && !isTimerPaused);
+        if (!isAutoTimerRunning) {
+            const sec = Math.max(1, Math.ceil(remainingTimerMs / 1000));
+            pill.innerText = `⏸️ ${sec}s`;
+            pill.classList.remove('running', 'urgent');
+            return;
+        }
 
-        if (!isTimerPaused && remainingMs <= 0) {
+        const remainingMs = Math.max(0, (questionEndsAt || Date.now()) - Date.now());
+        const sec = Math.ceil(remainingMs / 1000);
+        pill.innerText = `⏱️ ${sec}s`;
+        pill.classList.toggle('running', sec > 5);
+        pill.classList.toggle('urgent', sec <= 5 && sec > 0);
+
+        if (remainingMs <= 0) {
             if (activeQuestionIndex < config.questions.length - 1) {
                 activeQuestionIndex += 1;
                 revealAnswer = false;
                 document.getElementById('reveal-btn').innerText = '👁️ Hiện đáp án';
                 renderTeacherQuestion();
-                resetQuestionTimer(true);
+                remainingTimerMs = QUESTION_DURATION_MS;
+                questionEndsAt = Date.now() + QUESTION_DURATION_MS;
+                updateTimerUI();
+                broadcastState();
             } else {
+                isAutoTimerRunning = false;
+                remainingTimerMs = 0;
+                questionEndsAt = null;
+                syncAutoTimerButton();
                 pill.innerText = '⏱️ Hết giờ';
-                pill.classList.remove('urgent');
+                pill.classList.remove('running', 'urgent');
+                broadcastState();
             }
         }
     }
@@ -258,7 +289,7 @@
         revealAnswer = false;
         document.getElementById('reveal-btn').innerText = '👁️ Hiện đáp án';
         renderTeacherQuestion();
-        resetQuestionTimer(true);
+        resetQuestionTimerToIdle(true);
     }
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -334,7 +365,8 @@
                 activeQuestionIndex,
                 currentQuestion: currentQ,
                 questionEndsAt,
-                isTimerPaused,
+                isAutoTimerRunning,
+                isTimerPaused: !isAutoTimerRunning,
                 teams
             }
         });
@@ -409,8 +441,8 @@
         renderTeams(teams);
         closeEditor();
         channel?.send({ type: 'broadcast', event: 'game_reset_all', payload: { roomId } });
-        resetQuestionTimer(true);
-        alert('Đã lưu tên game & bộ câu hỏi, mặc định ẩn đáp án và bắt đầu đếm ngược 20s/câu.');
+        resetQuestionTimerToIdle(true);
+        alert('Đã lưu tên game & bộ câu hỏi, mặc định ẩn đáp án và giữ đồng hồ 20s đứng yên.');
     }
 
     function exportJson() {
@@ -513,16 +545,17 @@
         renderTeams(teams);
         document.getElementById('log-box').innerHTML = '<div class="log-empty" style="color:#6b7280; text-align:center;">Trận đấu mới đã bắt đầu!</div>';
         channel?.send({ type: 'broadcast', event: 'game_reset_all', payload: { roomId } });
-        resetQuestionTimer(true);
+        resetQuestionTimerToIdle(true);
     }
 
     applyTitle();
     renderTeacherQuestion();
     renderTeams(teams);
+    syncAutoTimerButton();
     updateTimerUI();
     buildAndSubscribeChannel();
     setInterval(() => {
-        updateTimerUI();
+        if (isAutoTimerRunning) updateTimerUI();
         if (Object.values(teams).some(t => t.startedAt && !t.finishedAt)) {
             renderTeams(teams);
         }
