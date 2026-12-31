@@ -36,10 +36,12 @@
         .q-editor-item { background: #241f3a; border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
         .q-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
         input, select, textarea { width: 100%; box-sizing: border-box; background: #120f1f; color: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font-family: inherit; }
-        .victory-overlay { display: none; position: fixed; inset: 0; background: rgba(10,8,20,0.95); z-index: 999; flex-direction: column; justify-content: center; align-items: center; }
-        .winner-title { font-size: 2.4rem; color: var(--gold); font-weight: 900; margin: 10px 0; text-align: center; }
+        .victory-overlay { display: none; position: fixed; inset: 0; background: rgba(10,8,20,0.95); z-index: 999; flex-direction: column; justify-content: center; align-items: center; overflow: hidden; }
+        #victory-fireworks { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+        .victory-inner { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .winner-title { font-size: 2.4rem; color: var(--gold); font-weight: 900; margin: 10px 0; text-align: center; text-shadow: 0 0 24px rgba(255,215,0,0.45); }
         .podium-container { display: flex; align-items: flex-end; gap: 16px; margin-top: 25px; flex-wrap: wrap; justify-content: center; }
-        .podium-item { background: #231c3b; border-radius: 12px; padding: 18px; text-align: center; border: 2px solid var(--border); width: 165px; }
+        .podium-item { background: rgba(35,28,59,0.92); border-radius: 12px; padding: 18px; text-align: center; border: 2px solid var(--border); width: 165px; }
         .podium-1 { border-color: var(--gold); height: 215px; }
         .podium-2 { border-color: var(--silver); height: 180px; }
         .podium-3 { border-color: var(--bronze); height: 150px; }
@@ -110,13 +112,13 @@
     </div>
 
     <div class="victory-overlay" id="victory-modal">
-        <div style="font-size:5rem;">🏆</div>
-        <div class="winner-title" id="winner-name">ĐỘI 1 CHIẾN THẮNG!</div>
-        <div style="font-size:1.4rem; color:#10b981; font-weight:bold;" id="winner-xu">1.000 XU</div>
-        <div class="podium-container" id="podium-box"></div>
-        <div style="display:flex; gap:10px; margin-top:25px;">
-            <button class="btn-action" onclick="playApplause()">👏 Phát lại tiếng vỗ tay</button>
-            <button class="btn-action" onclick="closeVictory()">ĐÓNG BẢNG VINH DANH</button>
+        <canvas id="victory-fireworks"></canvas>
+        <div class="victory-inner">
+            <div style="font-size:5rem;">🏆</div>
+            <div class="winner-title" id="winner-name">ĐỘI 1 CHIẾN THẮNG!</div>
+            <div style="font-size:1.4rem; color:#10b981; font-weight:bold;" id="winner-xu">1.000 XU</div>
+            <div class="podium-container" id="podium-box"></div>
+            <button class="btn-action" style="margin-top:25px;" onclick="closeVictory()">ĐÓNG BẢNG VINH DANH</button>
         </div>
     </div>
 
@@ -138,6 +140,103 @@
         btn.innerText = document.fullscreenElement ? '🗗 Thoát toàn màn hình' : '🖥️ Toàn màn hình';
     });
 
+    // --- PHÁO HOA 5 GIÂY KHI VINH DANH ---
+    const fwCanvas = document.getElementById('victory-fireworks');
+    const fwCtx = fwCanvas.getContext('2d');
+    let sparks = [];
+    let fwFrame = null;
+    let fwSpawnTimer = null;
+    let fwStopTimeout = null;
+    const PALETTE = ['#ffd700', '#ff595e', '#ffca3a', '#8ac926', '#38bdf8', '#f472b6', '#c084fc'];
+
+    function fitFireworksCanvas() {
+        fwCanvas.width = window.innerWidth;
+        fwCanvas.height = window.innerHeight;
+    }
+
+    function spawnRocketBurst() {
+        fitFireworksCanvas();
+        const cx = fwCanvas.width * (0.14 + Math.random() * 0.72);
+        const cy = fwCanvas.height * (0.14 + Math.random() * 0.42);
+        const color = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+        const total = 48;
+        for (let i = 0; i < total; i++) {
+            const angle = (Math.PI * 2 * i) / total + (Math.random() - 0.5) * 0.14;
+            const speed = 2.4 + Math.random() * 4.8;
+            sparks.push({
+                x: cx,
+                y: cy,
+                vx: Math.cos(angle) * speed,
+                vy: Math.sin(angle) * speed,
+                life: 1,
+                fade: 0.016 + Math.random() * 0.012,
+                radius: 2 + Math.random() * 2.2,
+                color
+            });
+        }
+    }
+
+    function stepFireworks() {
+        fwCtx.fillStyle = 'rgba(10, 8, 20, 0.24)';
+        fwCtx.fillRect(0, 0, fwCanvas.width, fwCanvas.height);
+
+        sparks = sparks.filter(s => s.life > 0.02);
+        for (const s of sparks) {
+            s.x += s.vx;
+            s.y += s.vy;
+            s.vy += 0.07;
+            s.vx *= 0.985;
+            s.life -= s.fade;
+
+            fwCtx.save();
+            fwCtx.globalAlpha = Math.max(0, s.life);
+            fwCtx.fillStyle = s.color;
+            fwCtx.beginPath();
+            fwCtx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+            fwCtx.fill();
+            fwCtx.restore();
+        }
+
+        if (sparks.length > 0 || fwSpawnTimer !== null) {
+            fwFrame = requestAnimationFrame(stepFireworks);
+        } else {
+            fwCtx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+        }
+    }
+
+    function runFiveSecondFireworks() {
+        clearFireworks();
+        fitFireworksCanvas();
+        spawnRocketBurst();
+        spawnRocketBurst();
+        fwSpawnTimer = setInterval(() => {
+            spawnRocketBurst();
+            if (Math.random() > 0.45) spawnRocketBurst();
+        }, 700);
+        fwFrame = requestAnimationFrame(stepFireworks);
+
+        fwStopTimeout = setTimeout(() => {
+            clearInterval(fwSpawnTimer);
+            fwSpawnTimer = null;
+        }, 5000);
+    }
+
+    function clearFireworks() {
+        if (fwSpawnTimer) clearInterval(fwSpawnTimer);
+        if (fwStopTimeout) clearTimeout(fwStopTimeout);
+        if (fwFrame) cancelAnimationFrame(fwFrame);
+        fwSpawnTimer = null;
+        fwStopTimeout = null;
+        fwFrame = null;
+        sparks = [];
+        fwCtx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+    }
+
+    window.addEventListener('resize', () => {
+        if (document.getElementById('victory-modal').style.display === 'flex') fitFireworksCanvas();
+    });
+
+    // --- ÂM THANH (Web Audio API) ---
     let soundEnabled = true;
     let audioCtx = null;
 
@@ -184,35 +283,37 @@
     function playTickSound() { playTone(880, 0.05, 'sine', 0.08, 0); }
     function playSwitchSound() { playTone(440, 0.08, 'sine', 0.09, 0); playTone(587.33, 0.09, 'sine', 0.09, 0.05); }
 
-    function playApplause() {
+    function playVictoryApplauseFiveSec() {
         const ctx = getAudioCtx();
         if (!ctx) return;
         playTone(523.25, 0.18, 'triangle', 0.16, 0);
         playTone(659.25, 0.18, 'triangle', 0.16, 0.14);
         playTone(783.99, 0.18, 'triangle', 0.16, 0.28);
         playTone(1046.5, 0.55, 'triangle', 0.2, 0.42);
+
         const now = ctx.currentTime;
-        const duration = 2.6;
-        for (let i = 0; i < 48; i++) {
+        const duration = 5.0;
+        const claps = 95;
+        for (let i = 0; i < claps; i++) {
             const startTime = now + Math.random() * duration;
-            const bufferSize = Math.floor(ctx.sampleRate * (0.04 + Math.random() * 0.04));
-            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const bufLen = Math.floor(ctx.sampleRate * (0.04 + Math.random() * 0.035));
+            const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
             const data = buffer.getChannelData(0);
-            for (let j = 0; j < bufferSize; j++) data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (bufferSize * 0.25));
-            const noise = ctx.createBufferSource();
-            noise.buffer = buffer;
+            for (let j = 0; j < bufLen; j++) data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (bufLen * 0.25));
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
             const filter = ctx.createBiquadFilter();
             filter.type = 'bandpass';
             filter.frequency.value = 1000 + Math.random() * 1400;
             filter.Q.value = 1.2;
             const gain = ctx.createGain();
-            const envelope = startTime - now < 0.4 ? 0.5 + (startTime - now) : Math.max(0.15, 1 - (startTime - now) / duration);
-            gain.gain.setValueAtTime(0.16 * envelope, startTime);
+            const fadeOut = Math.max(0.15, 1 - (startTime - now) / duration);
+            gain.gain.setValueAtTime(0.15 * fadeOut, startTime);
             gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.08);
-            noise.connect(filter);
+            src.connect(filter);
             filter.connect(gain);
             gain.connect(ctx.destination);
-            noise.start(startTime);
+            src.start(startTime);
         }
     }
 
@@ -629,10 +730,14 @@
                 <div style="color:#cbd5e1; font-size:0.85rem; margin-top:4px;">⏱️ ${formatDuration(t.elapsedSec)}</div>
             </div>`).join('');
         document.getElementById('victory-modal').style.display = 'flex';
-        playApplause();
+        runFiveSecondFireworks();
+        playVictoryApplauseFiveSec();
     }
 
-    function closeVictory() { document.getElementById('victory-modal').style.display = 'none'; }
+    function closeVictory() {
+        clearFireworks();
+        document.getElementById('victory-modal').style.display = 'none';
+    }
 
     function resetGame() {
         if (!confirm('Xác nhận làm mới toàn bộ trận đấu cho 4 đội?')) return;
