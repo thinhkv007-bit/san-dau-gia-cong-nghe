@@ -19,6 +19,9 @@
         .option-btn.selected { border-color: var(--gold); background: #383052; }
         .btn-main { width: 100%; background: linear-gradient(135deg, #ffd700, #ffae00); color: #000; border: none; padding: 14px; border-radius: 8px; font-weight: bold; font-size: 1.1rem; cursor: pointer; margin-top: 15px; }
         .btn-main:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn-secondary { background: #231f36; border: 1px solid var(--gold); color: var(--gold); padding: 12px 16px; border-radius: 8px; font-weight: bold; font-size: 1rem; cursor: pointer; }
+        .btn-secondary:hover { background: #322c4d; }
+        .end-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 24px; }
         textarea { width: 100%; height: 60px; background: #141122; border: 1px solid var(--border); border-radius: 6px; color: #fff; padding: 8px; box-sizing: border-box; resize: none; }
     </style>
 </head>
@@ -65,6 +68,10 @@
         <h2 style="color:var(--gold);">🎉 ĐÃ HOÀN THÀNH TẤT CẢ CÂU HỎI</h2>
         <p style="font-size:1.2rem; margin:20px 0;">Tổng số xu còn lại: <b style="color:var(--gold);" id="final-xu">1.000</b> XU</p>
         <p style="color:#9ca3af;">Hãy quan sát Màn hình chính của Giáo viên để xem xếp hạng chung cuộc!</p>
+        <div class="end-actions">
+            <button class="btn-main" style="width:auto; margin-top:0; padding:12px 20px;" onclick="returnToTeamSelect()">🏠 Về màn hình chọn đội</button>
+            <button class="btn-secondary" onclick="location.reload()">🔄 Tải lại phòng</button>
+        </div>
     </div>
 </div>
 
@@ -111,8 +118,24 @@
 
     function openPlayScreen(teamId) {
         document.getElementById('select-team-screen').style.display = 'none';
+        document.getElementById('end-screen').style.display = 'none';
         document.getElementById('play-screen').style.display = 'block';
         document.getElementById('team-title').innerText = `ĐỘI ${teamId}`;
+    }
+
+    function returnToTeamSelect() {
+        sessionStorage.removeItem(storageKey);
+        currentTeamId = null;
+        myTeamData = null;
+        lastRenderedKey = null;
+        selectedBet = null;
+        selectedOption = null;
+        isShieldActive = false;
+        isSubmitting = false;
+        document.getElementById('play-screen').style.display = 'none';
+        document.getElementById('end-screen').style.display = 'none';
+        document.getElementById('select-team-screen').style.display = 'block';
+        channel.send({ type: 'broadcast', event: 'request_sync', payload: { roomId } });
     }
 
     function registerTeam(teamId) {
@@ -127,6 +150,7 @@
         document.getElementById('xu-display').innerText = Number(myTeamData.xu || 0).toLocaleString('vi-VN');
         if (questions.length && myTeamData.currentQ >= questions.length) {
             document.getElementById('play-screen').style.display = 'none';
+            document.getElementById('select-team-screen').style.display = 'none';
             document.getElementById('end-screen').style.display = 'block';
             document.getElementById('final-xu').innerText = Number(myTeamData.xu || 0).toLocaleString('vi-VN');
             return;
