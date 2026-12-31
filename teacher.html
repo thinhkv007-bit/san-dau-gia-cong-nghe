@@ -62,6 +62,7 @@
             <div class="room-badge" id="room-status">Phòng: DEFAULT • Đang kết nối...</div>
         </div>
         <div class="controls">
+            <button class="btn-action" id="sound-btn" onclick="toggleSound()">🔊 Âm thanh: Bật</button>
             <button class="btn-action" id="reveal-btn" onclick="toggleRevealAnswer()">👁️ Hiện đáp án</button>
             <button class="btn-action" onclick="openEditor()">⚙️ Bộ câu hỏi & Tên game</button>
             <button class="btn-action" onclick="copyStudentLink()">🔗 Copy link HS</button>
@@ -121,13 +122,114 @@
         <div class="winner-title" id="winner-name">ĐỘI 1 CHIẾN THẮNG!</div>
         <div style="font-size:1.4rem; color:#10b981; font-weight:bold;" id="winner-xu">1.000 XU</div>
         <div class="podium-container" id="podium-box"></div>
-        <button class="btn-action" style="margin-top:25px;" onclick="closeVictory()">ĐÓNG BẢNG VINH DANH</button>
+        <div style="display:flex; gap:10px; margin-top:25px;">
+            <button class="btn-action" onclick="playApplause()">👏 Phát lại tiếng vỗ tay</button>
+            <button class="btn-action" onclick="closeVictory()">ĐÓNG BẢNG VINH DANH</button>
+        </div>
     </div>
 
 <script>
     const SUPABASE_URL = 'https://sjdqpbrnlagnosmqgase.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_-UL-qjE8qAs-KhCFqSolhg_bmTy8P8o';
     const QUESTION_DURATION_MS = 20000;
+
+    // --- BỘ TẠO ÂM THANH (Web Audio API - không cần file MP3) ---
+    let soundEnabled = true;
+    let audioCtx = null;
+
+    function getAudioCtx() {
+        if (!soundEnabled) return null;
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    }
+
+    function toggleSound() {
+        soundEnabled = !soundEnabled;
+        document.getElementById('sound-btn').innerText = soundEnabled ? '🔊 Âm thanh: Bật' : '🔇 Âm thanh: Tắt';
+        if (soundEnabled) playTone(660, 0.08, 'sine', 0.1);
+    }
+
+    function playTone(freq, duration, type = 'sine', volume = 0.15, delay = 0) {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+        gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+        gain.gain.exponentialRampToValueAtTime(volume, ctx.currentTime + delay + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(ctx.currentTime + delay);
+        osc.stop(ctx.currentTime + delay + duration + 0.02);
+    }
+
+    function playCorrectSound() {
+        playTone(523.25, 0.12, 'triangle', 0.18, 0);
+        playTone(659.25, 0.12, 'triangle', 0.18, 0.1);
+        playTone(783.99, 0.25, 'triangle', 0.2, 0.2);
+    }
+
+    function playWrongSound() {
+        playTone(220, 0.18, 'sawtooth', 0.12, 0);
+        playTone(170, 0.26, 'sawtooth', 0.12, 0.15);
+    }
+
+    function playTickSound() {
+        playTone(880, 0.05, 'sine', 0.08, 0);
+    }
+
+    function playSwitchSound() {
+        playTone(440, 0.08, 'sine', 0.09, 0);
+        playTone(587.33, 0.09, 'sine', 0.09, 0.05);
+    }
+
+    // Tạo hiệu ứng tiếng vỗ tay (tổng hợp nhiều burst nhiễu lọc bandpass) + fanfare mừng chiến thắng
+    function playApplause() {
+        const ctx = getAudioCtx();
+        if (!ctx) return;
+
+        // Nhạc hiệu ngắn
+        playTone(523.25, 0.18, 'triangle', 0.16, 0);
+        playTone(659.25, 0.18, 'triangle', 0.16, 0.14);
+        playTone(783.99, 0.18, 'triangle', 0.16, 0.28);
+        playTone(1046.5, 0.55, 'triangle', 0.2, 0.42);
+
+        const now = ctx.currentTime;
+        const duration = 2.6;
+        const clapsCount = 48;
+
+        for (let i = 0; i < clapsCount; i++) {
+            const startTime = now + Math.random() * duration;
+            const bufferSize = Math.floor(ctx.sampleRate * (0.04 + Math.random() * 0.04));
+            const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let j = 0; j < bufferSize; j++) {
+                data[j] = (Math.random() * 2 - 1) * Math.exp(-j / (bufferSize * 0.25));
+            }
+
+            const noise = ctx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = 1000 + Math.random() * 1400;
+            filter.Q.value = 1.2;
+
+            const gain = ctx.createGain();
+            const envelope = startTime - now < 0.4 ? 0.5 + (startTime - now) : Math.max(0.15, 1 - (startTime - now) / duration);
+            gain.gain.setValueAtTime(0.16 * envelope, startTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.08);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+            noise.start(startTime);
+        }
+    }
+    // -------------------------------------------------------------
 
     const params = new URLSearchParams(location.search);
     const roomId = (params.get('room') || 'DEFAULT').trim().toUpperCase();
@@ -158,6 +260,7 @@
     let isAutoTimerRunning = false;
     let remainingTimerMs = QUESTION_DURATION_MS;
     let questionEndsAt = null;
+    let lastTickedSec = null;
     let teams = createInitialTeams();
 
     function createInitialTeams() {
@@ -186,6 +289,7 @@
         revealAnswer = !revealAnswer;
         const btn = document.getElementById('reveal-btn');
         btn.innerText = revealAnswer ? '🙈 Ẩn đáp án' : '👁️ Hiện đáp án';
+        if (revealAnswer) playSwitchSound();
         renderTeacherQuestion();
     }
 
@@ -223,16 +327,20 @@
         isAutoTimerRunning = false;
         remainingTimerMs = QUESTION_DURATION_MS;
         questionEndsAt = null;
+        lastTickedSec = null;
         syncAutoTimerButton();
         updateTimerUI();
         if (autoBroadcast) broadcastState();
     }
 
     function toggleAutoTimer() {
+        getAudioCtx();
         if (!isAutoTimerRunning) {
             isAutoTimerRunning = true;
             const startMs = remainingTimerMs > 0 ? remainingTimerMs : QUESTION_DURATION_MS;
             questionEndsAt = Date.now() + startMs;
+            lastTickedSec = null;
+            playSwitchSound();
             syncAutoTimerButton();
             updateTimerUI();
             broadcastState();
@@ -261,14 +369,21 @@
         pill.classList.toggle('running', sec > 5);
         pill.classList.toggle('urgent', sec <= 5 && sec > 0);
 
+        if (sec <= 5 && sec > 0 && lastTickedSec !== sec) {
+            lastTickedSec = sec;
+            playTickSound();
+        }
+
         if (remainingMs <= 0) {
             if (activeQuestionIndex < config.questions.length - 1) {
                 activeQuestionIndex += 1;
                 revealAnswer = false;
                 document.getElementById('reveal-btn').innerText = '👁️ Hiện đáp án';
                 renderTeacherQuestion();
+                playSwitchSound();
                 remainingTimerMs = QUESTION_DURATION_MS;
                 questionEndsAt = Date.now() + QUESTION_DURATION_MS;
+                lastTickedSec = null;
                 updateTimerUI();
                 broadcastState();
             } else {
@@ -288,6 +403,7 @@
         activeQuestionIndex = Math.max(0, Math.min(total - 1, activeQuestionIndex + delta));
         revealAnswer = false;
         document.getElementById('reveal-btn').innerText = '👁️ Hiện đáp án';
+        playSwitchSound();
         renderTeacherQuestion();
         resetQuestionTimerToIdle(true);
     }
@@ -320,8 +436,13 @@
                 const useShield = Boolean(payload.useShield && !team.shieldUsed);
 
                 if (useShield) team.shieldUsed = true;
-                if (isCorrect) team.xu += bet;
-                else if (!useShield) team.xu = Math.max(0, team.xu - bet);
+                if (isCorrect) {
+                    team.xu += bet;
+                    playCorrectSound();
+                } else {
+                    if (!useShield) team.xu = Math.max(0, team.xu - bet);
+                    playWrongSound();
+                }
 
                 team.currentQ = Math.min(config.questions.length, qIndex + 1);
                 if (team.currentQ >= config.questions.length && !team.finishedAt) {
@@ -529,6 +650,7 @@
                 <div style="color:#cbd5e1; font-size:0.85rem; margin-top:6px;">⏱️ ${formatDuration(t.elapsedSec)}</div>
             </div>`).join('');
         document.getElementById('victory-modal').style.display = 'flex';
+        playApplause();
     }
 
     function closeVictory() { document.getElementById('victory-modal').style.display = 'none'; }
